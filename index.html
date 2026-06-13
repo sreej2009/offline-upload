@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Offline Upload Logs — CFACE CRM</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0f1320; display: flex; align-items: center; justify-content: center; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    #__bundler_loading { position: fixed; bottom: 20px; right: 20px; font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; color: #666; background: #fff; padding: 8px 14px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.12); z-index: 10000; }
+    #__bundler_thumbnail { position: fixed; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #0f1320; z-index: 9999; }
+    #__bundler_thumbnail svg { width: 100%; height: 100%; object-fit: contain; }
+    #__bundler_placeholder { color: #999; font-size: 14px; }
+  </style>
+  <noscript>
+    <style>#__bundler_loading { display: none; }</style>
+    <div style="position:fixed;bottom:12px;left:12px;font:13px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:#999;background:rgba(255,255,255,0.9);padding:6px 12px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,0.08);z-index:10000;">
+      This page requires JavaScript to display.
+    </div>
+  </noscript>
+</head>
+<body>
+  <div id="__bundler_thumbnail">
+  <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+    <rect x="120" y="150" width="960" height="500" rx="18" fill="#ffffff"></rect>
+    <rect x="120" y="150" width="960" height="70" rx="18" fill="#eef0f3"></rect>
+    <rect x="150" y="178" width="220" height="16" rx="8" fill="#3f4654"></rect>
+    <rect x="150" y="270" width="900" height="10" rx="5" fill="#e6e8ee"></rect>
+    <rect x="150" y="330" width="900" height="10" rx="5" fill="#e6e8ee"></rect>
+    <rect x="150" y="390" width="900" height="10" rx="5" fill="#e6e8ee"></rect>
+    <rect x="150" y="450" width="900" height="10" rx="5" fill="#e6e8ee"></rect>
+    <rect x="820" y="262" width="60" height="26" rx="13" fill="#2563eb"></rect>
+    <rect x="820" y="382" width="60" height="26" rx="13" fill="#2563eb"></rect>
+    <rect x="600" y="262" width="90" height="26" rx="13" fill="#dcfce7"></rect>
+    <rect x="600" y="322" width="90" height="26" rx="13" fill="#dcfce7"></rect>
+    <rect x="600" y="442" width="90" height="26" rx="13" fill="#fee2e2"></rect>
+  </svg>
+</div>
+  <div id="__bundler_loading">Unpacking...</div>
+
+  <script>
+    
+document.addEventListener('DOMContentLoaded', async function() {
+  const loading = document.getElementById('__bundler_loading');
+  function setStatus(msg) { if (loading) loading.textContent = msg; }
+
+  // Error sink persists across replaceWith since it's on window, not the DOM.
+  window.addEventListener('error', function(e) {
+    var p = document.body || document.documentElement;
+    var d = document.getElementById('__bundler_err') || p.appendChild(document.createElement('div'));
+    d.id = '__bundler_err';
+    d.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;font:12px/1.4 ui-monospace,monospace;background:#2a1215;color:#ff8a80;padding:10px 14px;border-radius:8px;border:1px solid #5c2b2e;z-index:99999;white-space:pre-wrap;max-height:40vh;overflow:auto';
+    d.textContent = (d.textContent ? d.textContent + String.fromCharCode(10) : '') +
+      '[bundle] ' + (e.message || e.type) +
+      (e.filename ? ' (' + e.filename.slice(0, 60) + ':' + e.lineno + ')' : '');
+  }, true);
+
+  try {
+    const manifestEl = document.querySelector('script[type="__bundler/manifest"]');
+    const templateEl = document.querySelector('script[type="__bundler/template"]');
+    if (!manifestEl || !templateEl) {
+      setStatus('Error: missing bundle data');
+      console.error('[bundler] Missing script tags — manifestEl:', !!manifestEl, 'templateEl:', !!templateEl);
+      return;
+    }
+
+    const manifest = JSON.parse(manifestEl.textContent);
+    let template = JSON.parse(templateEl.textContent);
+
+    const uuids = Object.keys(manifest);
+    setStatus('Unpacking ' + uuids.length + ' assets...');
+
+    const blobUrls = {};
+    await Promise.all(uuids.map(async (uuid) => {
+      const entry = manifest[uuid];
+      try {
+        const binaryStr = atob(entry.data);
+        const bytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+
+        let finalBytes = bytes;
+        if (entry.compressed) {
+          if (typeof DecompressionStream !== 'undefined') {
+            const ds = new DecompressionStream('gzip');
+            const writer = ds.writable.getWriter();
+            const reader = ds.readable.getReader();
+            writer.write(bytes);
+            writer.close();
+            const chunks = [];
+            let totalLen = 0;
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              chunks.push(value);
+              totalLen += value.length;
+            }
+            finalBytes = new Uint8Array(totalLen);
+            let offset = 0;
+            for (const chunk of chunks) { finalBytes.set(chunk, offset); offset += chunk.length; }
+          } else {
+            console.warn('DecompressionStream not available, asset ' + uuid + ' may not render');
+          }
+        }
+
+        blobUrls[uuid] = URL.createObjectURL(new Blob([finalBytes], { type: entry.mime }));
+      } catch (err) {
+        console.error('Failed to decode asset ' + uuid + ':', err);
+        blobUrls[uuid] = URL.createObjectURL(new Blob([], { type: entry.mime }));
+      }
+    }));
+
+    const extResEl = document.querySelector('script[type="__bundler/ext_resources"]');
+    const extResources = extResEl ? JSON.parse(extResEl.textContent) : [];
+    const resourceMap = {};
+    for (const entry of extResources) {
+      if (blobUrls[entry.uuid]) resourceMap[entry.id] = blobUrls[entry.uuid];
+    }
+
+    setStatus('Rendering...');
+    for (const uuid of uuids) template = template.split(uuid).join(blobUrls[uuid]);
+
+    // Strip integrity + crossorigin — blob URLs from a file:// document inherit
+    // a null origin, so crossorigin forces a CORS fetch that SRI then rejects.
+    // The manifest bytes are ours; SRI protects against CDN compromise, not this.
+    template = template.replace(/\s+integrity="[^"]*"/gi, '').replace(/\s+crossorigin="[^"]*"/gi, '');
+
+    const resourceScript = '<script>window.__resources = ' +
+      JSON.stringify(resourceMap).split('</' + 'script>').join('<\\/' + 'script>') +
+      ';</' + 'script>';
+    // Inject after <head> so the DOCTYPE stays first; prepending the script
+    // would push the parser into quirks mode. DOMParser always emits a <head>
+    // (synthesizing one if the source HTML omitted it) but may carry
+    // attributes through, so match the full opening tag. slice() rather than
+    // replace() keeps us clear of $-pattern substitution in resourceScript.
+    const headOpen = template.match(/<head[^>]*>/i);
+    if (headOpen) {
+      const i = headOpen.index + headOpen[0].length;
+      template = template.slice(0, i) + resourceScript + template.slice(i);
+    }
+
+    // Parse the template and swap the root element. Scripts inserted via
+    // DOMParser/replaceWith are inert per spec — re-create each with
+    // createElement so they execute, awaiting onload for src scripts to
+    // preserve ordering (React before ReactDOM before Babel before text/babel).
+    const doc = new DOMParser().parseFromString(template, 'text/html');
+    document.documentElement.replaceWith(doc.documentElement);
+    const dead = Array.from(document.scripts);
+    for (const old of dead) {
+      const s = document.createElement('script');
+      for (const a of old.attributes) s.setAttribute(a.name, a.value);
+      s.textContent = old.textContent;
+      // text/babel scripts with a src: fetch and inline. transformScriptTags
+      // does XHR against the src, but blob:null/ from a file:// origin is
+      // silently dropped. Inlining makes it a plain inline babel script,
+      // which transformScriptTags handles unconditionally.
+      if ((s.type === 'text/babel' || s.type === 'text/jsx') && s.src) {
+        const r = await fetch(s.src);
+        s.textContent = await r.text();
+        s.removeAttribute('src');
+      }
+      const p = s.src ? new Promise(function(r) { s.onload = s.onerror = r; }) : null;
+      old.replaceWith(s);
+      if (p) await p;
+    }
+    // Babel standalone auto-transforms type=text/babel on DOMContentLoaded,
+    // which fired before we swapped the document. Trigger manually if present.
+    if (window.Babel && typeof window.Babel.transformScriptTags === 'function') {
+      window.Babel.transformScriptTags();
+    }
+  } catch (err) {
+    setStatus('Error unpacking: ' + err.message);
+    console.error('Bundle unpack error:', err);
+  }
+});
+
+  </script>
+
+  <script type="__bundler/manifest">
+{}
+  </script>
+
+  <script type="__bundler/ext_resources">
+[]
+  </script>
+
+  <script type="__bundler/template">
+"<!DOCTYPE html>\n<html lang=\"en\"><head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Offline Upload Logs — CFACE CRM<\u002Ftitle>\n<style>\n  :root{\n    --sidebar:#0f1320;\n    --sidebar-line:#1d2235;\n    --sidebar-active:#1f2540;\n    --purple:#6d28d9;\n    --purple-soft:#ede9fe;\n    --bg:#f4f5f8;\n    --card:#ffffff;\n    --border:#e6e8ee;\n    --ink:#1f2330;\n    --ink-soft:#6b7280;\n    --ink-faint:#9aa1ad;\n    --green:#10b981;\n    --link:#2563eb;\n  }\n  *{box-sizing:border-box;}\n  html,body{margin:0;padding:0;}\n  body{\n    font-family:\"Segoe UI\",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;\n    background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;\n  }\n  .app{display:flex;min-height:100vh;}\n\n  /* ---------- Sidebar ---------- */\n  .sidebar{width:272px;flex:0 0 272px;background:var(--sidebar);color:#cdd2e1;\n    display:flex;flex-direction:column;position:sticky;top:0;height:100vh;}\n  .brand{display:flex;align-items:center;gap:12px;padding:26px 22px;}\n  .brand-mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);\n    display:flex;align-items:center;justify-content:center;}\n  .brand-mark svg{width:18px;height:18px;}\n  .brand-name{font-size:23px;font-weight:800;letter-spacing:.5px;color:#fff;}\n  .nav{padding:6px 14px;display:flex;flex-direction:column;gap:2px;overflow-y:auto;}\n  .nav-item{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:9px;\n    color:#aab0c2;font-size:15px;font-weight:500;cursor:pointer;position:relative;}\n  .nav-item svg{width:19px;height:19px;flex:0 0 19px;stroke:currentColor;}\n  .nav-item .chev{margin-left:auto;width:14px;height:14px;opacity:.6;}\n  .nav-item:hover{background:#171c2e;color:#e7eaf2;}\n  .nav-item.active{background:var(--sidebar-active);color:#fff;}\n  .nav-sub{display:flex;flex-direction:column;gap:2px;margin:2px 0 6px;}\n  .nav-sub a{display:block;padding:11px 14px 11px 47px;border-radius:9px;color:#9aa1b6;\n    font-size:14.5px;text-decoration:none;cursor:pointer;}\n  .nav-sub a:hover{background:#171c2e;color:#e7eaf2;}\n  .nav-sub a.active{background:#161b2c;color:#fff;font-weight:600;}\n\n  /* ---------- Main ---------- */\n  .main{flex:1;min-width:0;display:flex;flex-direction:column;}\n  .topbar{display:flex;align-items:center;gap:18px;padding:14px 26px;background:#fff;\n    border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5;}\n  .search{flex:1;max-width:760px;display:flex;align-items:center;gap:10px;background:#f6f7fa;\n    border:1px solid var(--border);border-radius:10px;padding:11px 16px;color:var(--ink-faint);font-size:15px;}\n  .search svg{width:17px;height:17px;}\n  .top-icons{display:flex;align-items:center;gap:6px;margin-left:auto;}\n  .ic{width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;\n    color:#5b6275;cursor:pointer;}\n  .ic:hover{background:#f1f2f6;}\n  .ic svg{width:19px;height:19px;}\n  .profile{display:flex;align-items:center;gap:11px;border:1px solid var(--border);border-radius:11px;\n    padding:7px 12px 7px 8px;margin-left:8px;cursor:pointer;}\n  .avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#8b5cf6,#6d28d9);\n    color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;}\n  .profile .nm{font-size:13.5px;font-weight:700;line-height:1.2;}\n  .profile .rl{font-size:12px;color:var(--ink-soft);}\n\n  .content{padding:22px 26px 40px;}\n\n  /* ---------- Report panel ---------- */\n  .panel{background:#fff;border:1px solid var(--border);border-radius:14px;overflow:hidden;}\n  .panel-head{display:flex;align-items:center;gap:10px;padding:20px 24px;border-bottom:1px solid var(--border);}\n  .panel-head h1{font-size:20px;font-weight:700;margin:0;}\n  .panel-head .desc{color:var(--ink-faint);font-size:14px;font-weight:500;}\n  .filter-btn{margin-left:auto;width:38px;height:38px;border-radius:9px;border:1px solid var(--border);\n    background:#fff;display:flex;align-items:center;justify-content:center;color:#5b6275;cursor:pointer;}\n  .filter-btn:hover{background:#f4f5f8;color:var(--purple);}\n  .filter-btn svg{width:18px;height:18px;}\n\n  .table-wrap{overflow-x:auto;}\n  table{width:100%;border-collapse:collapse;min-width:1180px;}\n  thead th{text-align:left;font-size:13.5px;color:#3f4654;font-weight:700;white-space:nowrap;\n    padding:16px 20px;background:#eef0f3;}\n  thead th:first-child{padding-left:24px;}\n  tbody td{padding:18px 20px;font-size:14px;color:#363b47;white-space:nowrap;border-bottom:1px solid #f0f1f5;}\n  tbody td:first-child{padding-left:24px;}\n  tbody tr:hover{background:#fafbfc;}\n  .col-num{text-align:left;}\n  .status{display:inline-flex;align-items:center;padding:4px 14px;border-radius:999px;font-size:12.5px;font-weight:600;}\n  .st-completed{background:#dcfce7;color:#15803d;}\n  .st-processing{background:#fef9c3;color:#a16207;}\n  .st-failed{background:#fee2e2;color:#b91c1c;}\n  .dl-link{color:var(--link);font-weight:600;cursor:pointer;text-decoration:none;border:none;background:none;\n    font-size:14px;font-family:inherit;padding:0;display:inline-flex;align-items:center;gap:5px;}\n  .dl-link:hover{text-decoration:underline;}\n  .dl-link svg{width:13px;height:13px;}\n  .zero{color:#363b47;}\n\n  /* ---------- Footer ---------- */\n  .tfoot{display:flex;align-items:center;justify-content:flex-end;gap:18px;padding:16px 24px;flex-wrap:wrap;}\n  .total{background:#dbeafe;color:#1d4ed8;font-size:12.5px;font-weight:600;border-radius:7px;padding:6px 12px;}\n  .rows{display:flex;align-items:center;gap:8px;color:var(--ink-soft);font-size:13.5px;}\n  select,.goto input{border:1px solid var(--border);border-radius:7px;padding:6px 8px;font-size:13.5px;color:#363b47;font-family:inherit;}\n  .goto{display:flex;align-items:center;gap:8px;color:var(--ink-soft);font-size:13.5px;}\n  .goto input{width:48px;text-align:center;}\n  .pg-arrows{display:flex;gap:6px;}\n  .pg-arrows button{width:32px;height:32px;border:1px solid var(--border);background:#fff;border-radius:7px;\n    color:#5b6275;cursor:pointer;display:flex;align-items:center;justify-content:center;}\n  .pg-arrows button:hover{background:#f4f5f8;}\n  .pg-arrows svg{width:15px;height:15px;}\n\n  /* ---------- Toast ---------- */\n  .toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;\n    background:#101522;color:#fff;padding:13px 20px;border-radius:11px;font-size:14px;font-weight:500;\n    box-shadow:0 12px 30px rgba(10,12,24,.3);display:flex;align-items:center;gap:10px;pointer-events:none;\n    transition:opacity .25s,transform .25s;z-index:50;}\n  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}\n  .toast svg{width:18px;height:18px;color:#34d399;}\n\n  @media(max-width:1080px){.sidebar{display:none;}}\n<\u002Fstyle>\n<\u002Fhead>\n\n<body>\n<div class=\"app\">\n  <!-- Sidebar -->\n  <aside class=\"sidebar\">\n    <div class=\"brand\">\n      <div class=\"brand-mark\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"brand-name\">CFACE<\u002Fdiv>\n    <\u002Fdiv>\n    <nav class=\"nav\">\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"><\u002Frect><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"><\u002Frect><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"><\u002Frect><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"><\u002Frect><\u002Fsvg>\n        <span>Dashboard<\u002Fspan>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"><\u002Frect><path d=\"M3 9h18\"><\u002Fpath><\u002Fsvg>\n        <span>Essentials<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-item active\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><circle cx=\"9\" cy=\"8\" r=\"3\"><\u002Fcircle><path d=\"M2 20c0-3.3 3.1-5 7-5s7 1.7 7 5\"><\u002Fpath><circle cx=\"18\" cy=\"9\" r=\"2.4\"><\u002Fcircle><path d=\"M22 19c0-2.4-1.8-3.7-4-3.9\"><\u002Fpath><\u002Fsvg>\n        <span>CRM<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M6 9l6 6 6-6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-sub\">\n        <a href=\"Communication Log.html\">Leads<\u002Fa>\n        <a>Contacts<\u002Fa>\n        <a>Flow Builder<\u002Fa>\n        <a>Reports<\u002Fa>\n        <a class=\"active\">Offline Upload logs<\u002Fa>\n        <a>Settings<\u002Fa>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"><\u002Fpath><\u002Fsvg>\n        <span>Chat<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><path d=\"M4 20V10M10 20V4M16 20v-7M22 20H2\"><\u002Fpath><\u002Fsvg>\n        <span>Marketing<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\"><\u002Frect><path d=\"M16 2v4M8 2v4M3 10h18\"><\u002Fpath><\u002Fsvg>\n        <span>Events<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><path d=\"M22 10L12 5 2 10l10 5 10-5z\"><\u002Fpath><path d=\"M6 12v5c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-5\"><\u002Fpath><\u002Fsvg>\n        <span>Students<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><path d=\"M9 12l2 2 4-4\"><\u002Fpath><circle cx=\"12\" cy=\"12\" r=\"9\"><\u002Fcircle><\u002Fsvg>\n        <span>Verified Leads<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n      <div class=\"nav-item\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\"><circle cx=\"12\" cy=\"12\" r=\"9\"><\u002Fcircle><path d=\"M3 12h18M12 3c2.5 2.7 2.5 15 0 18M12 3c-2.5 2.7-2.5 15 0 18\"><\u002Fpath><\u002Fsvg>\n        <span>Partners<\u002Fspan>\n        <svg class=\"chev\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n    <\u002Fnav>\n  <\u002Faside>\n\n  <!-- Main -->\n  <div class=\"main\">\n    <header class=\"topbar\">\n      <div class=\"search\">\n        <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"11\" cy=\"11\" r=\"7\"><\u002Fcircle><path d=\"M21 21l-4.3-4.3\"><\u002Fpath><\u002Fsvg>\n        <span>Global search (Ctrl+K / ⌘K)…<\u002Fspan>\n      <\u002Fdiv>\n      <div class=\"top-icons\">\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"><\u002Frect><path d=\"M3 7l9 6 9-6\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M21 12a9 9 0 1 1-3-6.7L21 7\"><\u002Fpath><path d=\"M21 3v4h-4\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><circle cx=\"12\" cy=\"8\" r=\"4\"><\u002Fcircle><path d=\"M4 20c0-4 3.6-6 8-6s8 2 8 6\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><circle cx=\"12\" cy=\"12\" r=\"9\"><\u002Fcircle><path d=\"M12 7v5l3 2\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n        <div class=\"ic\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9\"><\u002Fpath><path d=\"M13.7 21a2 2 0 0 1-3.4 0\"><\u002Fpath><\u002Fsvg><\u002Fdiv>\n      <\u002Fdiv>\n      <div class=\"profile\">\n        <div class=\"avatar\">CS<\u002Fdiv>\n        <div>\n          <div class=\"nm\">CFACE SUPER ADMIN<\u002Fdiv>\n          <div class=\"rl\">Admin<\u002Fdiv>\n        <\u002Fdiv>\n        <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#9aa1ad\" stroke-width=\"2\"><path d=\"M6 9l6 6 6-6\"><\u002Fpath><\u002Fsvg>\n      <\u002Fdiv>\n    <\u002Fheader>\n\n    <div class=\"content\">\n      <section class=\"panel\">\n        <div class=\"panel-head\">\n          <h1>Import Reports<\u002Fh1>\n          <span class=\"desc\">— Offline upload logs will only be available for the past 30 Days.<\u002Fspan>\n          <button class=\"filter-btn\" title=\"Filter\">\n            <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M3 5h18l-7 8v6l-4 2v-8z\"><\u002Fpath><\u002Fsvg>\n          <\u002Fbutton>\n        <\u002Fdiv>\n        <div class=\"table-wrap\">\n          <table>\n            <thead>\n              <tr>\n                <th>Import Date &amp; Time<\u002Fth>\n                <th>Uploaded With<\u002Fth>\n                <th>Upload Type<\u002Fth>\n                <th>Import Status<\u002Fth>\n                <th>Imported By<\u002Fth>\n                <th>Lead Processed<\u002Fth>\n                <th>Successfully Imported Lead<\u002Fth>\n                <th>Duplicate Lead<\u002Fth>\n                <th>Failed Lead<\u002Fth>\n                <th>Updated Leads<\u002Fth>\n              <\u002Ftr>\n            <\u002Fthead>\n            <tbody id=\"rows\"><\u002Ftbody>\n          <\u002Ftable>\n        <\u002Fdiv>\n        <div class=\"tfoot\">\n          <span class=\"total\">54 Total Records<\u002Fspan>\n          <div class=\"rows\">Show Rows\n            <select id=\"rowsSel\"><option>10<\u002Foption><option>25<\u002Foption><option>50<\u002Foption><\u002Fselect>\n          <\u002Fdiv>\n          <div class=\"goto\">Go to <input id=\"gotoInp\" value=\"1\"> of 6<\u002Fdiv>\n          <div class=\"pg-arrows\">\n            <button id=\"prevBtn\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M15 6l-6 6 6 6\"><\u002Fpath><\u002Fsvg><\u002Fbutton>\n            <button id=\"nextBtn\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 6l6 6-6 6\"><\u002Fpath><\u002Fsvg><\u002Fbutton>\n          <\u002Fdiv>\n        <\u002Fdiv>\n      <\u002Fsection>\n    <\u002Fdiv>\n  <\u002Fdiv>\n<\u002Fdiv>\n\n<div class=\"toast\" id=\"toast\">\n  <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\"><path d=\"M20 6L9 17l-5-5\"><\u002Fpath><\u002Fsvg>\n  <span id=\"toastMsg\">Downloaded<\u002Fspan>\n<\u002Fdiv>\n\n<script>\nconst DATA = [\n  {dt:\"02/06/2026 12:06 PM\", via:\"Mobile\", type:\"-\", status:\"Completed\", by:\"sufaija\",        proc:1, ok:1, dup:0, fail:0, upd:0},\n  {dt:\"01/06/2026 11:38 AM\", via:\"Email\",  type:\"-\", status:\"Completed\", by:\"sufaija\",        proc:1, ok:0, dup:1, fail:0, upd:0},\n  {dt:\"01/06/2026 11:24 AM\", via:\"Mobile\", type:\"-\", status:\"Completed\", by:\"Henna\",          proc:1, ok:1, dup:0, fail:0, upd:0},\n  {dt:\"01/06/2026 10:01 AM\", via:\"Email\",  type:\"-\", status:\"Completed\", by:\"Farsha\",         proc:1, ok:0, dup:1, fail:0, upd:0},\n  {dt:\"30/05/2026 12:40 PM\", via:\"Mobile\", type:\"-\", status:\"Completed\", by:\"Farsha\",         proc:1, ok:1, dup:0, fail:0, upd:0},\n  {dt:\"29/05/2026 03:12 PM\", via:\"Email\",  type:\"-\", status:\"Failed\",    by:\"Sona\",           proc:5, ok:2, dup:1, fail:2, upd:0},\n  {dt:\"28/05/2026 01:53 PM\", via:\"Mobile\", type:\"-\", status:\"Completed\", by:\"Sona\",           proc:8, ok:5, dup:2, fail:1, upd:0},\n  {dt:\"27/05/2026 05:58 PM\", via:\"Mobile\", type:\"-\", status:\"Processing\",by:\"Sona\",           proc:1, ok:1, dup:0, fail:0, upd:0},\n  {dt:\"26/05/2026 09:13 PM\", via:\"Mobile\", type:\"-\", status:\"Completed\", by:\"Raseena medaac\", proc:1, ok:1, dup:0, fail:0, upd:0},\n  {dt:\"26/05/2026 12:03 PM\", via:\"Email\",  type:\"-\", status:\"Completed\", by:\"Naja\",           proc:1, ok:0, dup:1, fail:0, upd:0},\n  {dt:\"26/05/2026 11:50 AM\", via:\"Email\",  type:\"-\", status:\"Completed\", by:\"Naja\",           proc:4, ok:1, dup:1, fail:2, upd:0},\n];\n\nconst FIRST=[\"Aarav\",\"Diya\",\"Ishaan\",\"Meera\",\"Rohan\",\"Sara\",\"Karthik\",\"Nila\",\"Aman\",\"Riya\",\"Vikram\",\"Anjali\",\"Faizal\",\"Hiba\",\"Joel\"];\nconst LAST=[\"Menon\",\"Nair\",\"Pillai\",\"Krishnan\",\"Varghese\",\"Sharma\",\"Khan\",\"Thomas\",\"Reddy\",\"Joseph\"];\nfunction rng(s){return ()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff;};}\nfunction leadRows(seed,n,kind){\n  const r=rng(seed*7+1); const out=[];\n  for(let i=0;i<n;i++){\n    const f=FIRST[Math.floor(r()*FIRST.length)], l=LAST[Math.floor(r()*LAST.length)];\n    out.push({\n      Name:f+\" \"+l,\n      Mobile:\"+91 \"+(70000+Math.floor(r()*29999))+\"\"+(100000+Math.floor(r()*899999)),\n      Email:(f+\".\"+l).toLowerCase()+\"@example.com\",\n      Course:[\"B.Tech\",\"MBA\",\"BBA\",\"B.Sc Nursing\",\"Diploma\"][Math.floor(r()*5)],\n      Reason: kind===\"Duplicate\" ? \"Already exists in CRM (mobile match)\" : \"Invalid / missing required field\"\n    });\n  }\n  return out;\n}\n\nfunction downloadExcel(filename, rows){\n  if(!rows.length) return;\n  const cols=Object.keys(rows[0]);\n  const esc=s=>String(s).replace(/&/g,\"&amp;\").replace(/<\u002Fg,\"&lt;\").replace(/>/g,\"&gt;\");\n  let html='<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><head><meta charset=\"utf-8\"><\u002Fhead><body><table border=\"1\">';\n  html+=\"<tr>\"+cols.map(c=>`<th style=\"background:#eef0f3;font-weight:bold\">${esc(c)}<\u002Fth>`).join(\"\")+\"<\u002Ftr>\";\n  rows.forEach(r=>{ html+=\"<tr>\"+cols.map(c=>`<td>${esc(r[c])}<\u002Ftd>`).join(\"\")+\"<\u002Ftr>\"; });\n  html+=\"<\u002Ftable><\u002Fbody><\u002Fhtml>\";\n  const blob=new Blob([\"\\ufeff\"+html],{type:\"application/vnd.ms-excel;charset=utf-8\"});\n  const url=URL.createObjectURL(blob);\n  const a=document.createElement(\"a\"); a.href=url; a.download=filename;\n  document.body.appendChild(a); a.click(); a.remove();\n  setTimeout(()=>URL.revokeObjectURL(url),1500);\n  showToast(filename+\" downloaded\");\n}\n\nlet toastTimer;\nfunction showToast(msg){\n  const t=document.getElementById(\"toast\"); document.getElementById(\"toastMsg\").textContent=msg;\n  t.classList.add(\"show\"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove(\"show\"),2600);\n}\n\nfunction cell(row, idx, count, kind){\n  if(count>0){\n    const slug=row.by.replace(/\\s+/g,\"_\");\n    const stamp=row.dt.replace(/[\\/\\s:]/g,\"-\");\n    const fname=`${kind}_Leads_${slug}_${stamp}.xls`;\n    const btn=document.createElement(\"button\");\n    btn.className=\"dl-link\"; \n    btn.innerHTML=count+' <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 3v12m0 0l-4-4m4 4l4-4\"/><path d=\"M4 17v3h16v-3\"/><\u002Fsvg>';\n    btn.title=`Download ${count} ${kind.toLowerCase()} lead(s) as Excel`;\n    btn.onclick=()=>downloadExcel(fname, leadRows(idx+1, count, kind));\n    return btn;\n  }\n  const span=document.createElement(\"span\"); span.className=\"zero\"; span.textContent=\"0\"; return span;\n}\n\nfunction statusBadge(s){\n  const map={Completed:\"st-completed\",Processing:\"st-processing\",Failed:\"st-failed\"};\n  return `<span class=\"status ${map[s]||'st-completed'}\">${s}<\u002Fspan>`;\n}\n\nfunction render(){\n  const tb=document.getElementById(\"rows\"); tb.innerHTML=\"\";\n  DATA.forEach((row,idx)=>{\n    const tr=document.createElement(\"tr\");\n    tr.innerHTML=`<td>${row.dt}<\u002Ftd><td>${row.via}<\u002Ftd><td>${row.type}<\u002Ftd><td>${statusBadge(row.status)}<\u002Ftd>\n      <td>${row.by}<\u002Ftd><td class=\"col-num\">${row.proc}<\u002Ftd><td class=\"col-num\">${row.ok}<\u002Ftd>`;\n    const dupTd=document.createElement(\"td\"); dupTd.className=\"col-num\"; dupTd.appendChild(cell(row,idx,row.dup,\"Duplicate\"));\n    const failTd=document.createElement(\"td\"); failTd.className=\"col-num\"; failTd.appendChild(cell(row,idx,row.fail,\"Failed\"));\n    const updTd=document.createElement(\"td\"); updTd.className=\"col-num\"; updTd.textContent=row.upd;\n    tr.appendChild(dupTd); tr.appendChild(failTd); tr.appendChild(updTd);\n    tb.appendChild(tr);\n  });\n}\nrender();\n<\u002Fscript>\n\n\n<\u002Fbody><\u002Fhtml>"
+  </script>
+</body>
+</html>
